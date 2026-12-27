@@ -45,6 +45,16 @@ public final class LocalArenaServerProcess {
         serverDirectory = mainDirectory.resolve(SERVER_DIRECTORY);
         bridgeDirectory = mainDirectory.resolve("monster_conquest/arena_bridge");
         try {
+            if (!ArenaEula.authorizeChildLaunch(
+                    mainServer, mainDirectory, serverDirectory)) {
+                String reason = mainServer.isDedicatedServer()
+                        ? "the main dedicated server's EULA is not accepted"
+                        : "single-player EULA confirmation is missing";
+                Monster_conquest.LOGGER.warn(
+                        "[ARENA-EULA] Refusing to start child server: {}",
+                        reason);
+                return false;
+            }
             prepareRuntime(mainServer, mainDirectory, serverDirectory, bridgeDirectory);
             List<String> command = buildLaunchCommand(mainDirectory, serverDirectory, bridgeDirectory);
             ProcessBuilder builder = new ProcessBuilder(command);
@@ -134,8 +144,6 @@ public final class LocalArenaServerProcess {
                 "config/monster_conquest"));
         Files.createDirectories(childDirectory.resolve("logs"));
         Files.createDirectories(bridgeDirectory.resolve("requests"));
-        Files.writeString(childDirectory.resolve("eula.txt"), "eula=true\n",
-                StandardCharsets.US_ASCII);
         Files.writeString(childDirectory.resolve("whitelist.json"), "[]\n",
                 StandardCharsets.US_ASCII);
         Path mainArenaConfig = mainDirectory.resolve(

@@ -5,6 +5,7 @@ import com.ohhapple.monster_conquest.client.gui.FactionGuiClientEvents;
 import com.ohhapple.monster_conquest.client.gui.RecruitStationScreen;
 import com.ohhapple.monster_conquest.client.gui.TradeStationScreen;
 import com.ohhapple.monster_conquest.client.gui.arena.ArenaLobbyClientState;
+import com.ohhapple.monster_conquest.client.gui.arena.ArenaEulaScreen;
 import com.ohhapple.monster_conquest.client.gui.arena.ArenaGameClientState;
 import com.ohhapple.monster_conquest.client.gui.arena.ArenaIntegratedReturnHandler;
 import com.ohhapple.monster_conquest.client.gui.arena.ArenaUiSounds;
@@ -21,6 +22,7 @@ import com.ohhapple.monster_conquest.network.clientbound.arena.ArenaCareerPayloa
 import com.ohhapple.monster_conquest.network.clientbound.arena.ArenaCombatStatsPayload;
 import com.ohhapple.monster_conquest.network.clientbound.arena.ArenaGameNoticePayload;
 import com.ohhapple.monster_conquest.network.clientbound.arena.ArenaLaunchProgressPayload;
+import com.ohhapple.monster_conquest.network.clientbound.arena.ArenaEulaPromptPayload;
 import com.ohhapple.monster_conquest.network.clientbound.arena.ArenaPlayerSnapshotPayload;
 import com.ohhapple.monster_conquest.network.clientbound.arena.ArenaSpectatorSnapshotPayload;
 import com.ohhapple.monster_conquest.network.clientbound.arena.ArenaConnectToChildPayload;
@@ -90,6 +92,9 @@ public final class ClientPayloadDispatcher {
             ArenaUiSounds.playServerCue(p.cue());
         } else if (payload instanceof ArenaLaunchProgressPayload p) {
             ArenaLobbyClientState.setLaunchProgress(p);
+        } else if (payload instanceof ArenaEulaPromptPayload p) {
+            Minecraft.getInstance().setScreen(
+                    new ArenaEulaScreen(p.requestId(), p.roomId()));
         } else if (payload instanceof ArenaConnectToChildPayload p) {
             ArenaIntegratedReturnHandler.connectToChild(p, ctx);
         } else if (payload instanceof ArenaReconnectToMainPayload p) {

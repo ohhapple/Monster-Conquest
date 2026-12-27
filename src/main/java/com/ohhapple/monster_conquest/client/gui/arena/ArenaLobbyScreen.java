@@ -833,6 +833,8 @@ public class ArenaLobbyScreen extends Screen {
 
     private static String progressStageKey(int stage) {
         return switch (stage) {
+            case ArenaLaunchProgressPayload.AWAITING_EULA ->
+                    "gui.monster_conquest.arena.launch.awaiting_eula";
             case ArenaLaunchProgressPayload.STARTING_PROCESS ->
                     "gui.monster_conquest.arena.launch.starting_process";
             case ArenaLaunchProgressPayload.LOADING_WORLD ->

@@ -59,8 +59,14 @@ public class GeneralConfig {
     public static final ModConfigSpec.BooleanValue PLAYER_SOLDIER_TIER_UPGRADE_DEF = BUILDER
             .comment("玩家阵营士兵是否随时间自动升级装备等级（默认关闭：")
             .comment("  募兵站按等级招募，花哪一级的钱就一直是哪一级）。")
-            .comment("  关闭后，玩家阵营士兵不会自动升级（NPC 首领的士兵不受此影响）。")
+            .comment("  固定单等级兵种不参与自动升级。")
             .define("playerSoldierTierUpgrade", false);
+
+    public static final ModConfigSpec.BooleanValue NON_PLAYER_SOLDIER_TIER_UPGRADE_DEF = BUILDER
+            .comment("非玩家阵营士兵是否随时间自动升级装备等级。")
+            .comment("  适用于 NPC 首领麾下士兵、巡逻队和没有首领的野外士兵；")
+            .comment("  固定单等级兵种不参与自动升级。")
+            .define("nonPlayerSoldierTierUpgrade", true);
 
     public static final ModConfigSpec.IntValue FORM_SWITCH_COOLDOWN_DEF = BUILDER
             .comment("士兵在骑兵/步兵之间切换形态的冷却（tick）")
@@ -133,6 +139,7 @@ public class GeneralConfig {
     public static double bonusTierChance;
     public static int tierUpgradeBaseTicks;
     public static boolean playerSoldierTierUpgrade;
+    public static boolean nonPlayerSoldierTierUpgrade;
     public static int formSwitchCooldown;
     public static boolean enableFormSwitch;
 
@@ -158,6 +165,7 @@ public class GeneralConfig {
         bonusTierChance = BONUS_TIER_CHANCE_DEF.get();
         tierUpgradeBaseTicks = TIER_UPGRADE_BASE_TICKS_DEF.get();
         playerSoldierTierUpgrade = PLAYER_SOLDIER_TIER_UPGRADE_DEF.get();
+        nonPlayerSoldierTierUpgrade = NON_PLAYER_SOLDIER_TIER_UPGRADE_DEF.get();
         formSwitchCooldown = FORM_SWITCH_COOLDOWN_DEF.get();
         enableFormSwitch = ENABLE_FORM_SWITCH_DEF.get();
 

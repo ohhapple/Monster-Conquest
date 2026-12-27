@@ -19,6 +19,7 @@ public record ArenaLaunchProgressPayload(
     public static final int LOADING_WORLD = 2;
     public static final int TRANSFERRING_PLAYERS = 3;
     public static final int ENTERING_ARENA = 4;
+    public static final int AWAITING_EULA = 5;
 
     public static final Type<ArenaLaunchProgressPayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(
@@ -44,8 +45,9 @@ public record ArenaLaunchProgressPayload(
     }
 
     public float progress() {
-        if (stage >= ENTERING_ARENA) return 1.0f;
-        if (stage >= TRANSFERRING_PLAYERS) return 0.92f;
+        if (stage == AWAITING_EULA) return 0.04f;
+        if (stage == ENTERING_ARENA) return 1.0f;
+        if (stage == TRANSFERRING_PLAYERS) return 0.92f;
         float elapsedFraction = Math.min(1.0f, elapsedMillis / 30_000.0f);
         return Math.min(stage == LOADING_WORLD ? 0.82f : 0.72f,
                 0.08f + elapsedFraction * 0.74f);

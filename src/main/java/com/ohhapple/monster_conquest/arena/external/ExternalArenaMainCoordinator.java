@@ -6,6 +6,7 @@ import com.ohhapple.monster_conquest.arena.ArenaStatsData;
 import com.ohhapple.monster_conquest.arena.game.ArenaParticipant;
 import com.ohhapple.monster_conquest.config.ArenaConfig;
 import com.ohhapple.monster_conquest.network.clientbound.arena.ArenaConnectToChildPayload;
+import com.ohhapple.monster_conquest.network.clientbound.arena.ArenaEulaPromptPayload;
 import com.ohhapple.monster_conquest.network.clientbound.arena.ArenaLobbyNoticePayload;
 import com.ohhapple.monster_conquest.network.clientbound.arena.ArenaLaunchProgressPayload;
 import net.minecraft.network.protocol.common.ClientboundTransferPacket;
@@ -182,6 +183,24 @@ public final class ExternalArenaMainCoordinator {
             }
         }
 
+        ServerPlayer eulaPlayer = null;
+        if (integratedHost
+                && !ArenaEula.hasRecordedSingleplayerAcceptance(
+                ArenaEula.childDirectory(runningServer))) {
+            for (UUID localPlayerId : integratedLocalPlayers) {
+                eulaPlayer = runningServer.getPlayerList()
+                        .getPlayer(localPlayerId);
+                if (eulaPlayer != null) break;
+            }
+            if (eulaPlayer == null) {
+                Monster_conquest.LOGGER.error(
+                        "[ARENA-EULA] Cannot request single-player EULA "
+                                + "confirmation for room {}: the local host "
+                                + "player is not connected", roomId);
+                return false;
+            }
+        }
+
         UUID sessionId = UUID.randomUUID();
         Path bridge = bridgeDirectory(runningServer);
         Path requestPath = bridge.resolve("requests")
@@ -208,18 +227,17 @@ public final class ExternalArenaMainCoordinator {
                 transferNonces,
                 participants,
                 integratedLocalPlayers.stream().toList());
-        try {
-            ArenaBridgeRequest.write(requestPath, request);
-        } catch (IOException exception) {
-            Monster_conquest.LOGGER.error(
-                    "[ARENA-SERVER] Failed to write bridge request for room {}",
-                    roomId, exception);
-            return false;
+        if (eulaPlayer == null) {
+            try {
+                ArenaBridgeRequest.write(requestPath, request);
+            } catch (IOException exception) {
+                Monster_conquest.LOGGER.error(
+                        "[ARENA-SERVER] Failed to write bridge request for room {}",
+                        roomId, exception);
+                return false;
+            }
         }
 
-        if (!LocalArenaServerProcess.isRunning()) {
-            deleteReadyMarker(bridge);
-        }
         Session session = new Session(
                 sessionId, roomId, participants, requestPath,
                 integratedHost
@@ -229,21 +247,104 @@ public final class ExternalArenaMainCoordinator {
                 transferSecret,
                 transferNonces,
                 autoFillAi ? MAX_ARENA_RESULT_PARTICIPANTS
-                        : Math.max(2, participants.size()));
+                        : Math.max(2, participants.size()),
+                request);
         SESSIONS.put(sessionId, session);
         BY_ROOM.put(roomId, session);
         for (ArenaParticipant participant : participants) {
             BY_PLAYER.put(participant.id(), session);
         }
 
-        session.prepare = CompletableFuture.supplyAsync(
-                () -> ensureArenaServerReady(
-                        runningServer, bridge, sessionId), PREPARER);
-        sendLaunchProgress(session);
+        if (eulaPlayer != null) {
+            session.state = SessionState.AWAITING_EULA;
+            session.eulaRequester = eulaPlayer.getUUID();
+            eulaPlayer.connection.send(
+                    new ArenaEulaPromptPayload(sessionId, roomId));
+            sendLaunchProgress(
+                    session, ArenaLaunchProgressPayload.AWAITING_EULA);
+            Monster_conquest.LOGGER.info(
+                    "[ARENA-EULA] Awaiting explicit single-player confirmation "
+                            + "from {} before launching room={} session={}",
+                    eulaPlayer.getGameProfile().getName(),
+                    roomId, sessionId);
+            return true;
+        }
+
+        beginPreparing(session, runningServer);
         Monster_conquest.LOGGER.info(
                 "[ARENA-SERVER] Queued room={} session={} players={} autoFill={}",
                 roomId, sessionId, participants.size(), autoFillAi);
         return true;
+    }
+
+    public static void handleEulaResponse(ServerPlayer player, UUID requestId,
+                                          boolean accepted) {
+        Session session = SESSIONS.get(requestId);
+        if (session == null
+                || session.state != SessionState.AWAITING_EULA
+                || !isLocalConnection(player)
+                || session.eulaRequester == null
+                || !session.eulaRequester.equals(player.getUUID())) {
+            return;
+        }
+        if (!accepted) {
+            player.connection.send(new ArenaLobbyNoticePayload(
+                    "gui.monster_conquest.arena.notice.eula_declined"));
+            cancelSession(session,
+                    "single-player player declined the arena EULA");
+            return;
+        }
+        if (server == null) {
+            failSession(session, "main server is unavailable after EULA confirmation");
+            return;
+        }
+        try {
+            ArenaBridgeRequest pending = session.bridgeRequest;
+            ArenaBridgeRequest refreshed = new ArenaBridgeRequest(
+                    pending.sessionId(),
+                    pending.roomId(),
+                    pending.autoFillAi(),
+                    pending.integratedMain(),
+                    pending.returnHost(),
+                    pending.returnPort(),
+                    pending.returnWorldName(),
+                    System.currentTimeMillis() + 120_000L,
+                    pending.transferSecret(),
+                    pending.transferNonces(),
+                    pending.participants(),
+                    pending.integratedLocalPlayers());
+            ArenaBridgeRequest.write(session.requestPath, refreshed);
+            session.bridgeRequest = refreshed;
+            ArenaEula.recordSingleplayerAcceptance(
+                    ArenaEula.childDirectory(server), player.getUUID());
+        } catch (IOException exception) {
+            Monster_conquest.LOGGER.error(
+                    "[ARENA-EULA] Failed to save single-player EULA "
+                            + "confirmation for room={}",
+                    session.roomId, exception);
+            failSession(session,
+                    "could not save single-player EULA confirmation");
+            return;
+        }
+        Monster_conquest.LOGGER.info(
+                "[ARENA-EULA] Recorded explicit single-player confirmation "
+                        + "from {} for room={} session={}",
+                player.getGameProfile().getName(),
+                session.roomId, session.sessionId);
+        beginPreparing(session, server);
+    }
+
+    private static void beginPreparing(Session session,
+                                       MinecraftServer runningServer) {
+        session.state = SessionState.PREPARING;
+        Path bridge = bridgeDirectory(runningServer);
+        if (!LocalArenaServerProcess.isRunning()) {
+            deleteReadyMarker(bridge);
+        }
+        session.prepare = CompletableFuture.supplyAsync(
+                () -> ensureArenaServerReady(
+                        runningServer, bridge, session.sessionId), PREPARER);
+        sendLaunchProgress(session);
     }
 
     public static boolean requestSpectator(ServerPlayer player, int roomId) {
@@ -317,6 +418,9 @@ public final class ExternalArenaMainCoordinator {
 
         for (Session session : new ArrayList<>(SESSIONS.values())) {
             switch (session.state) {
+                case AWAITING_EULA -> {
+                    // Waiting for the local player's explicit response.
+                }
                 case PREPARING -> tickPreparing(session);
                 case TRANSFERRED -> tickTransferred(session);
                 case RETURNED -> {
@@ -445,7 +549,10 @@ public final class ExternalArenaMainCoordinator {
     public static boolean onPlayerLogin(ServerPlayer player) {
         Session session = BY_PLAYER.get(player.getUUID());
         if (session == null) return false;
-        if (session.state == SessionState.PREPARING) return false;
+        if (session.state == SessionState.AWAITING_EULA
+                || session.state == SessionState.PREPARING) {
+            return false;
+        }
         GameType originalMode = session.returnGameModes.get(player.getUUID());
         if (originalMode != null
                 && player.gameMode.getGameModeForPlayer() != originalMode) {
@@ -467,6 +574,12 @@ public final class ExternalArenaMainCoordinator {
     public static void onPlayerDisconnect(ServerPlayer player) {
         Session session = BY_PLAYER.get(player.getUUID());
         if (session != null
+                && session.state == SessionState.AWAITING_EULA) {
+            cancelSession(session,
+                    "room participant disconnected while awaiting EULA confirmation");
+            return;
+        }
+        if (session != null
                 && session.pendingSpectators.containsKey(player.getUUID())) {
             cancelPendingSpectator(session, player.getUUID(), false);
         }
@@ -479,7 +592,8 @@ public final class ExternalArenaMainCoordinator {
 
     public static void onMainServerStopping(MinecraftServer stoppingServer) {
         ArenaSinglePortGateway.stop();
-        if (!stoppingServer.isDedicatedServer() && !SESSIONS.isEmpty()) {
+        if (!stoppingServer.isDedicatedServer()
+                && hasTransferredIntegratedSession()) {
             // The integrated client is moving to the child server. Its JVM
             // remains alive, so this is not a reason to stop the match.
             return;
@@ -489,11 +603,17 @@ public final class ExternalArenaMainCoordinator {
 
     public static void onMainServerStopped() {
         if (server != null && !server.isDedicatedServer()
-                && !SESSIONS.isEmpty()) {
+                && hasTransferredIntegratedSession()) {
             server = null;
             return;
         }
         setServer(null);
+    }
+
+    private static boolean hasTransferredIntegratedSession() {
+        return SESSIONS.values().stream().anyMatch(session ->
+                session.integratedWorldName != null
+                        && session.state == SessionState.TRANSFERRED);
     }
 
     public static boolean forceStopChildServer() {
@@ -521,8 +641,7 @@ public final class ExternalArenaMainCoordinator {
     }
 
     public static boolean hasIntegratedSessions() {
-        return SESSIONS.values().stream()
-                .anyMatch(session -> session.integratedWorldName != null);
+        return hasTransferredIntegratedSession();
     }
 
     public static void stop() {
@@ -650,7 +769,10 @@ public final class ExternalArenaMainCoordinator {
         if (server == null) return;
         int elapsed = (int) Math.min(Integer.MAX_VALUE,
                 System.currentTimeMillis() - session.startedAtMillis);
-        int remaining = stage >= ArenaLaunchProgressPayload.TRANSFERRING_PLAYERS
+        boolean transferring =
+                stage == ArenaLaunchProgressPayload.TRANSFERRING_PLAYERS
+                        || stage == ArenaLaunchProgressPayload.ENTERING_ARENA;
+        int remaining = transferring
                 ? 1_000
                 : Math.max(1_000, 30_000 - elapsed);
         ArenaLaunchProgressPayload payload = new ArenaLaunchProgressPayload(
@@ -1080,6 +1202,27 @@ public final class ExternalArenaMainCoordinator {
         Monster_conquest.LOGGER.error(
                 "[ARENA-SERVER] Start failed room={} session={}: {}",
                 session.roomId, session.sessionId, reason);
+        if (server != null) {
+            for (ArenaParticipant participant : session.participants) {
+                ServerPlayer player = server.getPlayerList()
+                        .getPlayer(participant.id());
+                if (player != null) {
+                    player.connection.send(new ArenaLobbyNoticePayload(
+                            "gui.monster_conquest.arena.notice.start_failed"));
+                }
+            }
+        }
+        discardSession(session);
+    }
+
+    private static void cancelSession(Session session, String reason) {
+        Monster_conquest.LOGGER.info(
+                "[ARENA-EULA] Canceled room={} session={}: {}",
+                session.roomId, session.sessionId, reason);
+        discardSession(session);
+    }
+
+    private static void discardSession(Session session) {
         try {
             Files.deleteIfExists(session.requestPath);
             deleteSpectatorRequests(session);
@@ -1206,7 +1349,8 @@ public final class ExternalArenaMainCoordinator {
         if (runningServer.isDedicatedServer()) return false;
         String levelName = runningServer.getWorldData().getLevelName();
         return SESSIONS.values().stream().anyMatch(session ->
-                levelName.equals(session.integratedWorldName));
+                levelName.equals(session.integratedWorldName)
+                        && session.state == SessionState.TRANSFERRED);
     }
 
     private static Path bridgeDirectory(MinecraftServer runningServer) {
@@ -1215,6 +1359,7 @@ public final class ExternalArenaMainCoordinator {
     }
 
     private enum SessionState {
+        AWAITING_EULA,
         PREPARING,
         TRANSFERRED,
         RETURNED
@@ -1236,6 +1381,7 @@ public final class ExternalArenaMainCoordinator {
         private final String transferSecret;
         private final Map<UUID, String> transferNonces;
         private final int expectedParticipants;
+        private ArenaBridgeRequest bridgeRequest;
         private final Set<UUID> spectators = new HashSet<>();
         private final Map<UUID, String> spectatorNonces = new HashMap<>();
         private final Map<UUID, PendingSpectator> pendingSpectators =
@@ -1244,6 +1390,7 @@ public final class ExternalArenaMainCoordinator {
         private final Set<UUID> returned = new HashSet<>();
         private CompletableFuture<Boolean> prepare;
         private SessionState state = SessionState.PREPARING;
+        @Nullable private UUID eulaRequester;
         private boolean resultApplied;
         private int progressCooldown;
         private int finishedTicks;
@@ -1255,7 +1402,8 @@ public final class ExternalArenaMainCoordinator {
                         Map<UUID, GameType> returnGameModes,
                         String transferSecret,
                         Map<UUID, String> transferNonces,
-                        int expectedParticipants) {
+                        int expectedParticipants,
+                        ArenaBridgeRequest bridgeRequest) {
             this.sessionId = sessionId;
             this.roomId = roomId;
             this.participants = List.copyOf(participants);
@@ -1265,6 +1413,7 @@ public final class ExternalArenaMainCoordinator {
             this.transferSecret = transferSecret;
             this.transferNonces = new HashMap<>(transferNonces);
             this.expectedParticipants = expectedParticipants;
+            this.bridgeRequest = bridgeRequest;
         }
     }
 

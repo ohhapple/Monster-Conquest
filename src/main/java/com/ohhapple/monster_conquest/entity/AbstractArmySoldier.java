@@ -3380,7 +3380,7 @@ public abstract class AbstractArmySoldier extends PathfinderMob
     private boolean canAutoUpgrade() {
         if (hasFixedTier()) return false;
         if (isPlayerArmy()) return GeneralConfig.playerSoldierTierUpgrade;
-        return true;
+        return GeneralConfig.nonPlayerSoldierTierUpgrade;
     }
 
     private boolean suffocating(LivingEntity e) {

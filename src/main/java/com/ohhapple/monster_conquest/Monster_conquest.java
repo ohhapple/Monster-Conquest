@@ -32,6 +32,7 @@ import com.ohhapple.monster_conquest.network.clientbound.arena.ArenaCareerPayloa
 import com.ohhapple.monster_conquest.network.clientbound.arena.ArenaCombatStatsPayload;
 import com.ohhapple.monster_conquest.network.clientbound.arena.ArenaGameNoticePayload;
 import com.ohhapple.monster_conquest.network.clientbound.arena.ArenaLaunchProgressPayload;
+import com.ohhapple.monster_conquest.network.clientbound.arena.ArenaEulaPromptPayload;
 import com.ohhapple.monster_conquest.network.clientbound.arena.ArenaPlayerSnapshotPayload;
 import com.ohhapple.monster_conquest.network.clientbound.arena.ArenaSpectatorSnapshotPayload;
 import com.ohhapple.monster_conquest.network.clientbound.arena.ArenaConnectToChildPayload;
@@ -49,6 +50,7 @@ import com.ohhapple.monster_conquest.network.clientbound.sync.SyncRtsSelectionPa
 import com.ohhapple.monster_conquest.network.clientbound.sync.SyncSquadPayload;
 import com.ohhapple.monster_conquest.network.clientbound.trade.OpenTradeGuiPayload;
 import com.ohhapple.monster_conquest.network.serverbound.arena.ArenaActionPayload;
+import com.ohhapple.monster_conquest.network.serverbound.arena.ArenaEulaResponsePayload;
 import com.ohhapple.monster_conquest.network.serverbound.arena.ArenaIntentPayload;
 import com.ohhapple.monster_conquest.network.serverbound.command.PlayerCommandPayload;
 import com.ohhapple.monster_conquest.network.serverbound.command.SelectSquadPayload;
@@ -1002,6 +1004,9 @@ public class Monster_conquest {
                 CrosshairUsePayload::handle);
         reg.playToServer(ArenaActionPayload.TYPE, ArenaActionPayload.STREAM_CODEC,
                 ArenaActionPayload::handle);
+        reg.playToServer(ArenaEulaResponsePayload.TYPE,
+                ArenaEulaResponsePayload.STREAM_CODEC,
+                ArenaEulaResponsePayload::handle);
         reg.playToServer(ArenaIntentPayload.TYPE, ArenaIntentPayload.STREAM_CODEC,
                 ArenaIntentPayload::handle);
 
@@ -1135,6 +1140,9 @@ public class Monster_conquest {
                 ClientboundPayloadRouter::dispatch);
         reg.playToClient(ArenaLaunchProgressPayload.TYPE,
                 ArenaLaunchProgressPayload.STREAM_CODEC,
+                ClientboundPayloadRouter::dispatch);
+        reg.playToClient(ArenaEulaPromptPayload.TYPE,
+                ArenaEulaPromptPayload.STREAM_CODEC,
                 ClientboundPayloadRouter::dispatch);
         reg.playToClient(ArenaConnectToChildPayload.TYPE,
                 ArenaConnectToChildPayload.STREAM_CODEC,

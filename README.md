@@ -80,7 +80,10 @@ maxPlayers = 128
 公网、端口映射或跨网段部署时，应把 `publicHost` 填为玩家实际可达的地址，不能使用回环地址或仅内网可达的局域网地址。
 竞技转服使用 60 秒可重试租约；主服生成对局密钥和每名玩家的票据随机数，竞技子服完成真实登录后通过 HMAC 回执确认。确认后的租约支持普通登录重连，同时会把返回主服的转服意图交回主服。离线服以主服实际登录产生的离线 UUID 为准，客户端正版 UUID 不会直接覆盖离线身份。
 
+竞技子服不会在准备目录时自动接受 Minecraft EULA。专用服务器启动竞技子服前会读取主服自己的 `eula.txt`，只有其中明确为 `eula=true` 才把这份已确认状态应用到竞技子服；文件缺失、不可读、格式错误或为 `false` 时拒绝启动。单人游戏首次启动该存档的本地竞技子服前会显示 EULA 链接与确认界面，只有本机玩家明确点击接受后才会写入 `eula=true`，拒绝或关闭界面都不会启动子服。单人确认记录保存在对应存档的 `monster_conquest/arena_server/monster_conquest_arena_eula.properties`。
+
 可在 `general-common.toml` 中把 `updateCheckEnabled` 设为 `false` 关闭更新检查。
+`general-common.toml` 的 `tierUpgradeBaseTicks` 控制每级升级的基础等待时间；`playerSoldierTierUpgrade` 和 `nonPlayerSoldierTierUpgrade` 分别控制玩家阵营与非玩家阵营士兵是否随时间自动升级装备等级。固定单等级兵种不参与自动升级。
 
 ## 构建
 

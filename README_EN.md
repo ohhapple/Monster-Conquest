@@ -74,7 +74,10 @@ With the gateway enabled, players connect to `public IP or domain:26565`, and on
 For public, forwarded or cross-network deployments, set `publicHost` to an address players can reach. Do not use loopback or LAN-only addresses.
 Arena transfers use 60-second retryable leases. The main server generates a session secret and a nonce per player; the child acknowledges the actual successful login with an HMAC receipt. A confirmed lease accepts normal-login reconnects while a transfer back to the main server is routed to main. Offline servers use the offline UUID produced by the actual main-server login rather than the client's Mojang UUID.
 
+The arena child never accepts the Minecraft EULA merely while its directory is being prepared. Before starting the child, a dedicated server reads the main server's own `eula.txt` and propagates acceptance only when it explicitly contains `eula=true`; a missing, unreadable, malformed, or false file refuses the launch. In single-player, the first launch for a save displays the EULA link and a confirmation screen; only an explicit acceptance from the local player writes `eula=true`, while declining or closing the screen leaves the child stopped. The single-player confirmation is stored in that save at `monster_conquest/arena_server/monster_conquest_arena_eula.properties`.
+
 Set `updateCheckEnabled` to `false` in `general-common.toml` to disable update checks.
+In `general-common.toml`, `tierUpgradeBaseTicks` controls the base delay for each equipment-tier upgrade. `playerSoldierTierUpgrade` and `nonPlayerSoldierTierUpgrade` independently control whether player-faction and non-player-faction soldiers upgrade their equipment tier over time. Fixed-tier units never auto-upgrade.
 
 ## Build
 
