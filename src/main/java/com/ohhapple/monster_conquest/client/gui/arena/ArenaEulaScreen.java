@@ -14,13 +14,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import java.util.List;
 import java.util.UUID;
 
-/**
- * Blocking first-run confirmation for the integrated arena server.
- *
- * The answer is always sent explicitly: accepting records consent and starts
- * the server, while declining, Escape, and closing the screen all refuse the
- * launch. Merely receiving or dismissing this screen never writes eula=true.
- */
+/** 单人模式首次启动竞技子服前的 EULA 确认界面。 */
 public final class ArenaEulaScreen extends Screen {
 
     private static final int PANEL_MAX_WIDTH = 460;

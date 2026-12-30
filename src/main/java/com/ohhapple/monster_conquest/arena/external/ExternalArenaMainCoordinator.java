@@ -72,10 +72,7 @@ public final class ExternalArenaMainCoordinator {
     private ExternalArenaMainCoordinator() {
     }
 
-    /**
-     * @return true when this server start is the reopen of an integrated world
-     * whose players are returning from the arena child
-     */
+    /** 返回本次启动是否正在重新打开单人世界，并等待玩家从竞技子服返回。 */
     public static boolean setServer(@Nullable MinecraftServer newServer) {
         if (server != null && server != newServer) stop();
         boolean resumeIntegrated =
@@ -419,7 +416,7 @@ public final class ExternalArenaMainCoordinator {
         for (Session session : new ArrayList<>(SESSIONS.values())) {
             switch (session.state) {
                 case AWAITING_EULA -> {
-                    // Waiting for the local player's explicit response.
+                    // 等待本机玩家在 EULA 界面作出选择。
                 }
                 case PREPARING -> tickPreparing(session);
                 case TRANSFERRED -> tickTransferred(session);
@@ -594,8 +591,7 @@ public final class ExternalArenaMainCoordinator {
         ArenaSinglePortGateway.stop();
         if (!stoppingServer.isDedicatedServer()
                 && hasTransferredIntegratedSession()) {
-            // The integrated client is moving to the child server. Its JVM
-            // remains alive, so this is not a reason to stop the match.
+            // 单人玩家切到竞技子服时，主客户端 JVM 仍然存活，不能因此停掉对局。
             return;
         }
         LocalArenaServerProcess.requestStop();
@@ -1119,11 +1115,7 @@ public final class ExternalArenaMainCoordinator {
                 runningServer, ArenaConfig.publicHost);
     }
 
-    /**
-     * The loopback defaults are correct for the integrated host but cannot be
-     * reused by LAN clients. An explicitly configured non-loopback address wins;
-     * otherwise use the address on which the integrated server is published.
-     */
+    /** 回环地址只适合本机，局域网玩家需要显式配置的对外地址或集成服的发布地址。 */
     private static String resolveReachableHost(MinecraftServer runningServer,
                                                String configuredHost) {
         if (!isLoopbackOrWildcard(configuredHost)) return configuredHost;
@@ -1211,6 +1203,10 @@ public final class ExternalArenaMainCoordinator {
                             "gui.monster_conquest.arena.notice.start_failed"));
                 }
             }
+        }
+        if (SESSIONS.size() == 1
+                && SESSIONS.containsValue(session)) {
+            LocalArenaServerProcess.requestStop();
         }
         discardSession(session);
     }

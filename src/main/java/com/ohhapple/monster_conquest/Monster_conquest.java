@@ -977,6 +977,7 @@ public class Monster_conquest {
      */
     public static void configureArenaServerLogging() {
         if (!ArenaRuntime.isArenaServer()
+                || ArenaRuntime.isArenaClientHost()
                 || !(LogManager.getContext(false)
                 instanceof LoggerContext context)) {
             return;

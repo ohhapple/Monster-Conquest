@@ -8,12 +8,10 @@ import net.neoforged.neoforgespi.language.IModFileInfo;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
-import java.lang.management.ManagementFactory;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
@@ -27,26 +25,44 @@ public final class LocalArenaServerProcess {
     @Nullable private static Path serverDirectory;
     @Nullable private static Path bridgeDirectory;
     private static boolean stopRequested;
+    private static boolean preparing;
+    private static long lifecycleGeneration;
 
     private LocalArenaServerProcess() {
     }
 
-    public static synchronized boolean ensureStarted(MinecraftServer mainServer) {
+    public static boolean ensureStarted(MinecraftServer mainServer) {
         if (!ArenaConfig.arenaServerEnabled) {
             requestStop();
             return false;
         }
-        if (process != null && !process.isAlive()) stopRequested = false;
-        if (stopRequested) return false;
-        if (process != null && process.isAlive()) return true;
-        stopRequested = false;
-
         Path mainDirectory = mainServer.getServerDirectory().toAbsolutePath().normalize();
-        serverDirectory = mainDirectory.resolve(SERVER_DIRECTORY);
-        bridgeDirectory = mainDirectory.resolve("monster_conquest/arena_bridge");
+        long attempt;
+        synchronized (LocalArenaServerProcess.class) {
+            if (process != null && !process.isAlive()) {
+                process = null;
+                stopRequested = false;
+            }
+            if (stopRequested) return false;
+            if (process != null && process.isAlive()) return true;
+            if (preparing) return false;
+
+            attempt = ++lifecycleGeneration;
+            preparing = true;
+            serverDirectory = mainDirectory.resolve(SERVER_DIRECTORY);
+            bridgeDirectory = mainDirectory.resolve(
+                    "monster_conquest/arena_bridge");
+        }
+
+        Path childDirectory = serverDirectory;
+        Path sharedBridge = bridgeDirectory;
+        if (childDirectory == null || sharedBridge == null) return false;
+        boolean started = false;
         try {
+            Files.deleteIfExists(
+                    sharedBridge.resolve(ArenaRuntime.STOP_FILE_NAME));
             if (!ArenaEula.authorizeChildLaunch(
-                    mainServer, mainDirectory, serverDirectory)) {
+                    mainServer, mainDirectory, childDirectory)) {
                 String reason = mainServer.isDedicatedServer()
                         ? "the main dedicated server's EULA is not accepted"
                         : "single-player EULA confirmation is missing";
@@ -55,25 +71,63 @@ public final class LocalArenaServerProcess {
                         reason);
                 return false;
             }
-            prepareRuntime(mainServer, mainDirectory, serverDirectory, bridgeDirectory);
-            List<String> command = buildLaunchCommand(mainDirectory, serverDirectory, bridgeDirectory);
-            ProcessBuilder builder = new ProcessBuilder(command);
-            builder.directory(serverDirectory.toFile());
-            builder.redirectErrorStream(true);
-            Files.createDirectories(serverDirectory.resolve("logs"));
-            builder.redirectOutput(ProcessBuilder.Redirect.appendTo(
-                    serverDirectory.resolve("logs/arena-subprocess.log").toFile()));
-            process = builder.start();
-            Monster_conquest.LOGGER.info(
-                    "[ARENA-SERVER] Started local child pid={} port={}",
-                    process.pid(), ArenaConfig.arenaServerPort);
-            return true;
-        } catch (Exception exception) {
-            Monster_conquest.LOGGER.error(
-                    "[ARENA-SERVER] Failed to start local child server", exception);
-            process = null;
+            prepareRuntime(
+                    mainServer, mainDirectory, childDirectory, sharedBridge);
+            ArenaServerRuntime.LaunchPlan launch =
+                    ArenaServerRuntime.buildLaunchCommand(
+                    mainServer, childDirectory, sharedBridge,
+                    () -> isAttemptActive(attempt));
+            synchronized (LocalArenaServerProcess.class) {
+                if (!isAttemptActiveLocked(attempt)) return false;
+                ProcessBuilder builder = new ProcessBuilder(launch.command());
+                builder.directory(launch.workingDirectory().toFile());
+                builder.redirectErrorStream(true);
+                Files.createDirectories(childDirectory.resolve("logs"));
+                builder.redirectOutput(ProcessBuilder.Redirect.appendTo(
+                        childDirectory.resolve(
+                                "logs/arena-subprocess.log").toFile()));
+                process = builder.start();
+                preparing = false;
+                started = true;
+                Monster_conquest.LOGGER.info(
+                        "[ARENA-SERVER] Started local child pid={} port={}",
+                        process.pid(), ArenaConfig.arenaServerPort);
+                return true;
+            }
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
             return false;
+        } catch (Exception exception) {
+            if (isAttemptCurrent(attempt)) {
+                Monster_conquest.LOGGER.error(
+                        "[ARENA-SERVER] Failed to start local child server",
+                        exception);
+            }
+            return false;
+        } finally {
+            if (!started) {
+                synchronized (LocalArenaServerProcess.class) {
+                    if (lifecycleGeneration == attempt) {
+                        preparing = false;
+                        process = null;
+                    }
+                }
+            }
         }
+    }
+
+    private static synchronized boolean isAttemptActive(long attempt) {
+        return isAttemptActiveLocked(attempt);
+    }
+
+    private static synchronized boolean isAttemptCurrent(long attempt) {
+        return lifecycleGeneration == attempt;
+    }
+
+    private static boolean isAttemptActiveLocked(long attempt) {
+        return lifecycleGeneration == attempt
+                && preparing
+                && !stopRequested;
     }
 
     public static synchronized boolean isRunning() {
@@ -81,6 +135,9 @@ public final class LocalArenaServerProcess {
     }
 
     public static synchronized void stop() {
+        lifecycleGeneration++;
+        preparing = false;
+        writeClientHostStop();
         Process current = process;
         process = null;
         stopRequested = false;
@@ -100,9 +157,12 @@ public final class LocalArenaServerProcess {
     }
 
     public static synchronized void requestStop() {
-        Process current = process;
-        if (current == null || !current.isAlive() || stopRequested) return;
+        lifecycleGeneration++;
+        preparing = false;
         stopRequested = true;
+        writeClientHostStop();
+        Process current = process;
+        if (current == null || !current.isAlive()) return;
         try {
             current.getOutputStream().write(
                     "stop\n".getBytes(StandardCharsets.US_ASCII));
@@ -122,6 +182,22 @@ public final class LocalArenaServerProcess {
         }, "monster-conquest-arena-stop");
         waiter.setDaemon(true);
         waiter.start();
+    }
+
+    private static void writeClientHostStop() {
+        Path bridge = bridgeDirectory;
+        if (bridge == null) return;
+        try {
+            Files.createDirectories(bridge);
+            Files.writeString(
+                    bridge.resolve(ArenaRuntime.STOP_FILE_NAME),
+                    Long.toString(System.currentTimeMillis()),
+                    StandardCharsets.US_ASCII);
+        } catch (IOException exception) {
+            Monster_conquest.LOGGER.warn(
+                    "[ARENA-SERVER] Failed to write client-host stop request",
+                    exception);
+        }
     }
 
     @Nullable
@@ -204,217 +280,8 @@ public final class LocalArenaServerProcess {
                     removedMod);
         }
 
-        // The source tree never writes into the user's main world; the shared
-        // bridge is the only main-to-child channel.
+        // 主服与子服只通过共享桥接目录交换数据。
         Files.createDirectories(bridgeDirectory);
     }
 
-    private static List<String> buildLaunchCommand(Path mainDirectory,
-                                                   Path childDirectory,
-                                                   Path bridgeDirectory) throws IOException {
-        String javaExecutable = Path.of(System.getProperty("java.home"), "bin",
-                isWindows() ? "java.exe" : "java").toString();
-        List<String> command = new ArrayList<>();
-        command.add(javaExecutable);
-
-        for (String argument : ManagementFactory.getRuntimeMXBean().getInputArguments()) {
-            if (argument.startsWith("-agentlib:jdwp")
-                    || argument.startsWith("-javaagent:")) {
-                continue;
-            }
-            command.add(argument);
-        }
-
-        String classPath = absoluteClassPath(mainDirectory);
-        if (!classPath.isBlank()) {
-            command.add("-cp");
-            command.add(classPath);
-        }
-        command.add("-D" + ArenaRuntime.ARENA_SERVER_PROPERTY + "=true");
-        command.add("-D" + ArenaRuntime.BRIDGE_DIR_PROPERTY + "=" + bridgeDirectory);
-        command.add("-D" + ArenaRuntime.PARENT_PID_PROPERTY + "="
-                + ProcessHandle.current().pid());
-
-        List<String> mainCommand = combineArgumentFiles(
-                splitCommandLine(System.getProperty("sun.java.command", "")),
-                mainDirectory);
-        if (mainCommand.isEmpty()) {
-            throw new IOException("Cannot determine current NeoForge launch command");
-        }
-        String mainClass = mainCommand.get(0);
-        List<String> gameArgs;
-        if (mainClass.startsWith("@")) {
-            // Production launchers commonly pass an args file containing the
-            // module options and BootstrapLauncher main class.
-            gameArgs = new ArrayList<>(mainCommand);
-        } else if ("-jar".equals(mainClass) && mainCommand.size() > 1) {
-            Path jar = Path.of(mainCommand.get(1));
-            if (!jar.isAbsolute()) jar = mainDirectory.resolve(jar);
-            command.add("-jar");
-            command.add(jar.normalize().toString());
-            gameArgs = new ArrayList<>(mainCommand.subList(2, mainCommand.size()));
-        } else if (mainClass.toLowerCase(Locale.ROOT).endsWith(".jar")) {
-            Path jar = Path.of(mainClass);
-            if (!jar.isAbsolute()) jar = mainDirectory.resolve(jar);
-            command.add("-jar");
-            command.add(jar.normalize().toString());
-            gameArgs = new ArrayList<>(mainCommand.subList(1, mainCommand.size()));
-        } else {
-            command.add(mainClass);
-            gameArgs = new ArrayList<>(mainCommand.subList(1, mainCommand.size()));
-        }
-
-        for (int i = 0; i < gameArgs.size(); i++) {
-            String arg = gameArgs.get(i);
-            if ("--launchTarget".equals(arg) && i + 1 < gameArgs.size()) {
-                gameArgs.set(i + 1, "forgeserverdev");
-            }
-            if ("--gameDir".equals(arg) && i + 1 < gameArgs.size()) {
-                gameArgs.set(i + 1, childDirectory.toString());
-            }
-            if ("--assetsDir".equals(arg) || "--assetIndex".equals(arg)) {
-                gameArgs.set(i, "");
-                if (i + 1 < gameArgs.size()) gameArgs.set(i + 1, "");
-            }
-            if ("--quickPlaySingleplayer".equals(arg)
-                    || "--quickPlayMultiplayer".equals(arg)
-                    || "--quickPlayRealms".equals(arg)
-                    || "--server".equals(arg)
-                    || "--port".equals(arg)) {
-                gameArgs.set(i, "");
-                if (i + 1 < gameArgs.size()) gameArgs.set(i + 1, "");
-            }
-            if (arg.startsWith("@")) {
-                Path file = Path.of(arg.substring(1));
-                if (!file.isAbsolute()) file = mainDirectory.resolve(file);
-                gameArgs.set(i, "@" + prepareServerArgumentFile(
-                        file.normalize(), childDirectory));
-            }
-        }
-        gameArgs.removeIf(String::isBlank);
-        if (!gameArgs.contains("nogui")) gameArgs.add("nogui");
-        command.addAll(gameArgs);
-        Monster_conquest.LOGGER.info(
-                "[ARENA-SERVER] Launching child from {} with main class {}",
-                childDirectory, mainClass);
-        return command;
-    }
-
-    private static Path prepareServerArgumentFile(Path source,
-                                                  Path childDirectory)
-            throws IOException {
-        List<String> lines = new ArrayList<>(
-                Files.readAllLines(source, StandardCharsets.UTF_8));
-        boolean hasGameDir = false;
-        boolean hasNoGui = false;
-        for (int i = 0; i < lines.size(); i++) {
-            String value = lines.get(i).trim();
-            if ("--launchTarget".equals(value)
-                    && i + 1 < lines.size()) {
-                lines.set(i + 1, "forgeserverdev");
-            } else if ("--gameDir".equals(value)) {
-                hasGameDir = true;
-                if (i + 1 < lines.size()) lines.set(i + 1, ".");
-            } else if (("--assetsDir".equals(value)
-                    || "--assetIndex".equals(value)
-                    || "--version".equals(value)
-                    || "--quickPlaySingleplayer".equals(value)
-                    || "--quickPlayMultiplayer".equals(value)
-                    || "--quickPlayRealms".equals(value))
-                    && i + 1 < lines.size()) {
-                lines.set(i, "");
-                lines.set(i + 1, "");
-            } else if ("--nogui".equals(value) || "nogui".equals(value)) {
-                hasNoGui = true;
-            }
-        }
-        lines.removeIf(String::isBlank);
-        if (!hasGameDir) {
-            lines.add("--gameDir");
-            lines.add(".");
-        }
-        if (!hasNoGui) lines.add("--nogui");
-
-        Files.createDirectories(childDirectory);
-        Path target = childDirectory.resolve("arena-server-program-args.txt");
-        Files.write(target, lines, StandardCharsets.UTF_8);
-        return target.toAbsolutePath().normalize();
-    }
-
-    private static String absoluteClassPath(Path mainDirectory) {
-        String separator = java.io.File.pathSeparator;
-        String current = System.getProperty("java.class.path", "");
-        if (current.isBlank()) return "";
-        StringBuilder result = new StringBuilder();
-        for (String entry : current.split(java.util.regex.Pattern.quote(separator))) {
-            if (entry.isBlank()) continue;
-            Path path = Path.of(entry);
-            if (!path.isAbsolute()) path = mainDirectory.resolve(path);
-            if (!result.isEmpty()) result.append(separator);
-            result.append(path.normalize());
-        }
-        return result.toString();
-    }
-
-    private static List<String> splitCommandLine(String commandLine) {
-        List<String> result = new ArrayList<>();
-        StringBuilder current = new StringBuilder();
-        boolean quoted = false;
-        for (int i = 0; i < commandLine.length(); i++) {
-            char ch = commandLine.charAt(i);
-            if (ch == '"') {
-                quoted = !quoted;
-            } else if (Character.isWhitespace(ch) && !quoted) {
-                if (!current.isEmpty()) {
-                    result.add(current.toString());
-                    current.setLength(0);
-                }
-            } else {
-                current.append(ch);
-            }
-        }
-        if (!current.isEmpty()) result.add(current.toString());
-        return result;
-    }
-
-    /**
-     * {@code sun.java.command} concatenates arguments without retaining quotes.
-     * Rejoin an argument-file path split at spaces by checking the real file.
-     */
-    private static List<String> combineArgumentFiles(List<String> arguments,
-                                                     Path mainDirectory) {
-        List<String> result = new ArrayList<>(arguments.size());
-        for (int i = 0; i < arguments.size(); i++) {
-            String argument = arguments.get(i);
-            if (!argument.startsWith("@")) {
-                result.add(argument);
-                continue;
-            }
-
-            String value = argument.substring(1);
-            int end = i;
-            while (!argumentFileExists(value, mainDirectory)
-                    && end + 1 < arguments.size()) {
-                value += " " + arguments.get(++end);
-            }
-            result.add("@" + value);
-            i = end;
-        }
-        return result;
-    }
-
-    private static boolean argumentFileExists(String value, Path mainDirectory) {
-        try {
-            Path path = Path.of(value);
-            if (!path.isAbsolute()) path = mainDirectory.resolve(path);
-            return Files.isRegularFile(path);
-        } catch (RuntimeException ignored) {
-            return false;
-        }
-    }
-
-    private static boolean isWindows() {
-        return System.getProperty("os.name", "").toLowerCase(Locale.ROOT)
-                .contains("win");
-    }
 }

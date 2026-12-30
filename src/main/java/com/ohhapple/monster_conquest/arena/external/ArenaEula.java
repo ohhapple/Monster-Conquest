@@ -15,16 +15,7 @@ import java.time.format.DateTimeParseException;
 import java.util.Properties;
 import java.util.UUID;
 
-/**
- * Coordinates Minecraft EULA acceptance for the arena child server.
- *
- * The child is a separate Minecraft server, so its eula.txt must never be
- * created as an unconditional side effect of preparing its directory. A
- * dedicated main server delegates its already accepted EULA; an integrated
- * single-player world records an explicit confirmation from the local player.
- * A raw eula.txt is not proof of player confirmation because directory
- * preparation must never be able to create consent on the player's behalf.
- */
+/** 管理竞技子服的 EULA 确认与写入。 */
 public final class ArenaEula {
 
     public static final String EULA_URL = "https://aka.ms/MinecraftEULA";
@@ -33,10 +24,7 @@ public final class ArenaEula {
     private static final String ACCEPTANCE_FILE_NAME =
             "monster_conquest_arena_eula.properties";
     private static final String CONFIRMATION_SOURCE = "singleplayer-screen";
-    private static final String ACCEPTED_EULA =
-            "# Arena server EULA acceptance\n"
-                    + "# Written only after the required server or player consent was verified.\n"
-                    + "eula=true\n";
+    private static final String ACCEPTED_EULA = "eula=true\n";
 
     private ArenaEula() {
     }
@@ -91,8 +79,7 @@ public final class ArenaEula {
                 childDirectory, ".arena-eula-", ".properties.tmp");
         try {
             try (OutputStream output = Files.newOutputStream(temporary)) {
-                acceptance.store(output,
-                        "Explicit Monster Conquest arena server EULA confirmation");
+                acceptance.store(output, null);
             }
             moveReplacing(temporary, acceptanceFile);
         } finally {
@@ -101,12 +88,7 @@ public final class ArenaEula {
         writeAcceptedEula(childDirectory);
     }
 
-    /**
-     * Applies or verifies the child server's EULA permission immediately
-     * before launch. A dedicated server must already have eula=true in its
-     * own official eula.txt. An integrated world must have the explicit local
-     * player confirmation. Both paths then use the same child write.
-     */
+    /** 启动前检查授权，通过后才写入子服的 eula.txt。 */
     static boolean authorizeChildLaunch(MinecraftServer mainServer,
                                         Path mainDirectory,
                                         Path childDirectory) throws IOException {

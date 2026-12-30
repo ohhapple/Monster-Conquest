@@ -76,7 +76,13 @@ public final class ExternalArenaServerRuntime {
                     ArenaTransferAuth.receiptsDirectory(
                             ArenaRuntime.bridgeDirectory()));
             configureArenaRules(newServer);
-            newServer.getPlayerList().setUsingWhiteList(true);
+            if (ArenaRuntime.isArenaClientHost()) {
+                allowPlayer(ArenaRuntime.clientHostId(),
+                        ArenaRuntime.CLIENT_HOST_NAME);
+            }
+            if (!ArenaRuntime.isArenaClientHost()) {
+                newServer.getPlayerList().setUsingWhiteList(true);
+            }
             scanRequests();
             writeReadyMarker(newServer);
         }
@@ -107,7 +113,11 @@ public final class ExternalArenaServerRuntime {
             if (room.allConnected()) tryStartRoom(room);
         }
 
-        boolean busy = runningServer.getPlayerCount() > 0
+        int remotePlayers = runningServer.getPlayerCount();
+        if (ArenaRuntime.isArenaClientHost() && remotePlayers > 0) {
+            remotePlayers--;
+        }
+        boolean busy = remotePlayers > 0
                 || !ROOMS.isEmpty()
                 || ArenaMatchManager.hasActiveMatches();
         if (busy) {
@@ -118,10 +128,13 @@ public final class ExternalArenaServerRuntime {
     }
 
     public static boolean onPlayerLogin(ServerPlayer player) {
+        if (ArenaRuntime.isArenaClientHost()
+                && ArenaRuntime.clientHostId().equals(player.getUUID())) {
+            return true;
+        }
         PendingRoom room = BY_PLAYER.get(player.getUUID());
         if (room == null) {
-            // A request can arrive after the child became ready but before
-            // its next one-second bridge scan.
+            // 子服刚就绪、下一次每秒扫描还没到时，请求可能已经写入。
             scanRequests();
             room = BY_PLAYER.get(player.getUUID());
         }
@@ -317,11 +330,7 @@ public final class ExternalArenaServerRuntime {
         server = null;
     }
 
-    /**
-     * NeoForge development runs can leave non-daemon launcher threads alive
-     * after the server has saved and stopped. The child is a single-purpose
-     * process, so it terminates itself once the stopped event has completed.
-     */
+    /** 开发启动器可能留下非守护线程，子服停止后主动结束进程。 */
     public static void scheduleProcessExit() {
         Thread exit = new Thread(() -> {
             try {
@@ -387,10 +396,8 @@ public final class ExternalArenaServerRuntime {
     private static void allowPlayer(UUID playerId, String playerName) {
         if (server == null) return;
         GameProfile profile = new GameProfile(playerId, playerName);
-        if (!server.getPlayerList().isWhiteListed(profile)) {
-            server.getPlayerList().getWhiteList()
-                    .add(new UserWhiteListEntry(profile));
-        }
+        server.getPlayerList().getWhiteList()
+                .add(new UserWhiteListEntry(profile));
     }
 
     private static void scanSpectatorRequests() {

@@ -10,7 +10,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 import org.jetbrains.annotations.NotNull;
 
-/** Reconnects a LAN guest to the integrated main world after an arena match. */
+/** 对局结束后，通知局域网玩家重新连接单人主世界。 */
 public record ArenaReconnectToMainPayload(String host, int port)
         implements CustomPacketPayload {
 

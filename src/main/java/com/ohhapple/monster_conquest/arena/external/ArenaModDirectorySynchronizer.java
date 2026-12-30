@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-/** Keeps the child mod directory equal to the main server set. */
+/** 让竞技子服的 mods 目录与主服保持一致。 */
 final class ArenaModDirectorySynchronizer {
 
     private ArenaModDirectorySynchronizer() {

@@ -45,7 +45,7 @@ import net.minecraft.world.entity.monster.ZombifiedPiglin;
 import java.util.Map;
 import java.util.WeakHashMap;
 
-/** Reuses vanilla animal renderers without making arena units vanilla mobs. */
+/** 借用原版动物渲染器显示竞技单位，不把这些单位改成原版生物。 */
 public final class ArenaAnimalRenderers {
 
     private static final ResourceLocation RABBIT_TEXTURE =

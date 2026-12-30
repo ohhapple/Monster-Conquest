@@ -92,8 +92,7 @@ public final class ArenaIntegratedReturnHandler {
                                        IPayloadContext context) {
         context.enqueueWork(() -> {
             Minecraft minecraft = Minecraft.getInstance();
-            // A bare disconnect leaves no active Screen while LocalPlayer is
-            // already null; vanilla key processing can then run for one tick.
+            // 直接断开时 LocalPlayer 已为空且没有活动界面，这一 tick 还会继续处理原版按键。
             minecraft.disconnect(new TitleScreen(), false);
             CompletableFuture.delayedExecutor(
                             MAIN_RECONNECT_DELAY_SECONDS,

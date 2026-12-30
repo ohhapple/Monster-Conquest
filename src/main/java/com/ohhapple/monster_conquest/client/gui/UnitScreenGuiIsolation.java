@@ -13,11 +13,7 @@ import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.client.event.RenderTooltipEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 
-/**
- * UnitScreen owns the complete modal rendering surface. HUD layers, screen
- * layers and post-render hooks are skipped while it is open, without touching
- * any mod's settings or identifying individual recipe viewers.
- */
+/** 打开单位界面时只绘制该界面，跳过 HUD、其他界面层和渲染后钩子，不修改其他模组配置。 */
 @EventBusSubscriber(modid = Monster_conquest.MODID, value = Dist.CLIENT)
 public final class UnitScreenGuiIsolation {
 
@@ -37,10 +33,7 @@ public final class UnitScreenGuiIsolation {
         }
     }
 
-    /**
-     * Render.Post cannot be cancelled. Redraw our complete surface after all
-     * post listeners so any overlay that already committed pixels is covered.
-     */
+    /** Render.Post 不能取消，所以在所有后置监听器执行完后再补绘一次，盖住已经写入的遮挡内容。 */
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void restoreAfterScreenRenderPost(ScreenEvent.Render.Post event) {
         Screen active = Minecraft.getInstance().screen;

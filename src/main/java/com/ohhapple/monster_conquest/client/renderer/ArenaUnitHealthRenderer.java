@@ -293,7 +293,7 @@ public final class ArenaUnitHealthRenderer {
                                     (packed >>> 8) - 1)
                             .ifPresent(statusEffects::add);
                 } catch (NumberFormatException ignored) {
-                    // Registry data is server-authored; skip malformed entries.
+                    // 可见状态由服务端下发，格式不对的条目直接跳过。
                 }
             }
         }
