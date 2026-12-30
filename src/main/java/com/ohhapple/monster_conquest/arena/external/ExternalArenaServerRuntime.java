@@ -15,6 +15,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.players.UserWhiteListEntry;
+import net.minecraft.world.Difficulty;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.phys.Vec3;
@@ -666,6 +667,7 @@ public final class ExternalArenaServerRuntime {
     }
 
     private static void configureArenaRules(MinecraftServer runningServer) {
+        runningServer.setDifficulty(Difficulty.NORMAL, true);
         GameRules rules = runningServer.getGameRules();
         rules.getRule(GameRules.RULE_DAYLIGHT).set(false, runningServer);
         rules.getRule(GameRules.RULE_WEATHER_CYCLE).set(false, runningServer);
@@ -694,7 +696,7 @@ public final class ExternalArenaServerRuntime {
                 .set(false, runningServer);
         configureArenaTime(runningServer);
         Monster_conquest.LOGGER.info(
-                "[ARENA-SERVER] Applied isolated arena rules and fixed daytime");
+                "[ARENA-SERVER] Applied normal difficulty, isolated arena rules and fixed daytime");
     }
 
     private static void configureArenaTime(MinecraftServer runningServer) {

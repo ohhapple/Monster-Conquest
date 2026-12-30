@@ -141,7 +141,7 @@ public final class ArenaClientHost {
         } else {
             var settings = new net.minecraft.world.level.LevelSettings(
                     "Monster Conquest Arena",
-                    GameType.SPECTATOR, false, Difficulty.PEACEFUL, true,
+                    GameType.SPECTATOR, false, Difficulty.NORMAL, true,
                     new GameRules(),
                     net.minecraft.world.level.WorldDataConfiguration.DEFAULT);
             var options = net.minecraft.world.level.levelgen.WorldOptions
